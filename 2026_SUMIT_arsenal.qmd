@@ -1,0 +1,664 @@
+---
+title: "Tips and tricks using the arsenal package"
+subtitle: "SUMIT - April 2026"
+author: "Beth Atkinson"
+format: 
+  revealjs:
+    theme: dracula
+    embed-resources: true
+---
+
+```{r}
+#| include: false
+library(tidyverse)
+library(arsenal)
+knitr::opts_chunk$set(echo=TRUE)
+```
+
+## History
+
+* 2014: Re-negotiated SAS license
+  + Can we decrease our SAS dependency?
+
+* Goals: 
+  + make it easier to migrate to R
+  + mimic/improve on tools available in SAS
+  + publish on CRAN (v0.1.2 Dec 30, 2016)
+
+## Main functions
+
+* `tableby()`  %table(): create a table 1
+* `paired()`  %paired(): create a table 1 for paired data
+* `modelsum()`  %modelsum(): fit and summarize multiple models
+* `freqlist()`  PROC FREQ/LIST option: frequency table
+* `comparedf()`  PROC COMPARE: compare two datasets
+* `write2*()`  ODS OUTPUT: output results to a file
+
+## The dataset {.small}
+
+```{r}
+library(arsenal)
+data(mockstudy)
+str(mockstudy)
+```
+
+## tableby: default
+
+```{r, echo=TRUE, eval=FALSE}
+tb <- tableby(arm ~ sex + age, data = mockstudy)
+summary(tb, text = TRUE)
+```
+
+<div style="font-size:0.75em; margin-bottom:35px;">
+
+```{r, echo=FALSE}
+tb <- tableby(arm ~ sex + age, data = mockstudy)
+summary(tb, text = TRUE)
+```
+</div>
+
+* Supports categorical (character, logical, factor),
+numeric, ordered factor, date and survival::Surv() objects.
+
+## tableby: markdown
+
+Change `text=FALSE` (default) and `{r, results="asis"}` 
+
+```{r, echo=TRUE, eval=FALSE}
+summary(tb)
+```
+
+<div style="font-size:0.65em;">
+
+```{r results='asis', echo=FALSE}
+tb <- tableby(arm ~ sex + age, data = mockstudy)
+summary(tb)
+```
+
+</div>
+
+
+## tableby: modify defaults
+
+Common requests:
+
+- Change labels: `set_labels()`, `labels()<-`, `labelTranslations=`
+
+- Change summary statistics: `tableby.control()` or inline
+
+- Change statistical test (p-value): `tableby.control()` or inline, or `modpval.tableby()`.
+
+- Change decimal points: `tableby.control()` or inline
+
+## tableby: global modifications
+
+```{r eval=FALSE}
+tb <- tableby(arm ~ sex + bmi, data = mockstudy, numeric.test='kwt',
+              numeric.stats=c('median','q1q3','Nmiss'), cat.test='fe')
+summary(tb, total.pos='before', digits=1, digits.pct=0,
+        stats.labels=c(Nmiss='# Missing'))
+```
+
+<div style="font-size:0.5em;margin-top:35px;">
+
+```{r results='asis', echo=FALSE}
+tb <- tableby(arm ~ sex + bmi,
+              data = mockstudy, numeric.test='kwt',
+              numeric.stats=c('median','q1q3','Nmiss'), cat.test='fe')
+summary(tb, total.pos='before', digits=1, digits.pct=0,
+        stats.labels=c(Nmiss='# Missing'))
+```
+
+</div>
+
+## tableby: inline modifications
+
+```{r eval=FALSE}
+tb <- tableby(arm ~ fe(sex, digits.pct = 0) + 
+                notest(age, digits = 1, "median", "q1q3"),
+              data = mockstudy)
+summary(tb, pfootnote = TRUE, total = FALSE)
+```
+
+<div style="font-size:0.5em;margin-top:35px;">
+
+```{r results='asis', echo=FALSE}
+tb <- tableby(arm ~ fe(sex, digits.pct = 0) + notest(age, digits = 1, "median", "q1q3"),
+              data = mockstudy)
+summary(tb, pfootnote = TRUE, total = FALSE)
+```
+
+</div>
+
+## tableby: stratify
+
+Subset the data, stratify the results, and use multiple endpoints.
+
+```{r eval=FALSE}
+tb <- tableby(list(arm, sex) ~ age, strata = ps, data = mockstudy, 
+              subset = ps %in% 0:1)
+```
+
+<div style="font-size:0.45em;margin-top:35px;">
+```{r results='asis', echo=FALSE}
+tb <- tableby(list(arm, sex) ~ age, strata = ps, data = mockstudy, subset = ps %in% 0:1)
+summary(tb)
+```
+</div>
+
+## tableby: simplify
+
+Create 1 line summary per variable and shrink width of table.
+
+```{r eval=FALSE}
+tb <- tableby(arm ~ age + bmi, data = mockstudy, 
+              numeric.stats=c('medianq1q3'), numeric.simplify=T)
+print(summary(tb, total=F, test=F, digits=0), width=15)
+```
+
+<div style="font-size:0.45em;margin-top:35px;">
+```{r results='asis', echo=FALSE}
+tb <- tableby(arm ~ age + bmi, data = mockstudy, 
+              numeric.stats=c('medianq1q3'), numeric.simplify=T)
+print(summary(tb, total=F, test=F, digits=0), width=15)
+```
+</div>
+
+## tableby: other features
+
+- `as.data.frame()`, `as.data.frame(summary())`
+
+- Subset variables, change the order, delete variable: `[`, `head()`, `tail()`
+
+- Sort by p-value: `sort()`
+
+- Filter by p-value: `<`, `<=`, `>`, `>=`, etc.
+
+- Merge two tables: `merge()`
+
+- Custom p-values and user statistics
+
+## tableby: summarize using gt()
+
+::: {.panel-tabset}
+
+### Create table {.active}
+
+```{r}
+mycontrol <- tableby.control(numeric.stats=c("meansd","median"),
+                             numeric.test="kwt", digits=1)
+mylabels <- labels(mockstudy)
+
+tb <- tableby(arm ~ sex + age, control=mycontrol, data = mockstudy)
+tb.sum <- summary(tb, labelTranslations=mylabels, total=F, text=T) %>%
+  as.data.frame()
+
+## Rename columns
+names(tb.sum)[2] <- paste0('New Name (N=',sum(mockstudy$arm=='A: IFL'),')')
+names(tb.sum)[1] <- 'Var1'
+```
+
+### Initial results
+
+```{r}
+print(tb.sum)
+```
+
+
+### gt() code
+
+
+```{r, echo=TRUE, eval=FALSE}
+library(gt)
+
+gt(tb.sum) %>%
+    cols_label(
+    Var1="") %>%
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_body(
+      rows = !str_starts(Var1, "-")
+    )
+  ) %>%
+  text_transform(
+    locations = cells_body(columns = Var1),
+    fn = function(x) {
+      ifelse(
+        str_starts(x, "-"),
+        paste0("\u00A0\u00A0\u00A0", str_remove(x, "^\\-\\s*")),
+        x
+      )
+    }
+  )
+
+```
+
+### gt() output
+
+```{r, echo=FALSE, eval=TRUE}
+library(gt)
+
+gt(tb.sum) %>%
+    cols_label(Var1="") %>%
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_body(rows = !str_starts(Var1, "-")
+    )
+  ) %>%
+  text_transform(
+    locations = cells_body(columns = Var1),
+    fn = function(x) {
+      ifelse(str_starts(x, "-"),
+        paste0("\u00A0\u00A0\u00A0", str_remove(x, "^\\-\\s*")),
+        x)
+    }
+  )
+
+```
+
+:::
+
+
+## tableby: IPW and standardized mean differences
+
+::: {.panel-tabset}
+
+### SMD {.active}
+
+The SMD quantifies the difference in a variable between two groups in standard deviation units, instead of raw units.
+
+| absolute SMD | Interpretation           |
+|------------|-------------------------|
+| 0.0 – 0.1  | Negligible imbalance     |
+| 0.1 – 0.2  | Small imbalance          |
+| 0.2 – 0.5  | Moderate imbalance       |
+| > 0.5      | Large imbalance          |
+
+### Data 
+
+
+```{r}
+set.seed(101)
+mockstudy_unbal <- mockstudy %>% filter(arm !='G: IROX') %>%
+  mutate(sex_unbal = case_when(
+      arm == "A: IFL" ~ sample(c("F", "M"), n(), replace=T, prob = c(0.55, 0.45)),
+      arm == "F: FOLFOX" ~ sample(c("F", "M"), n(), replace=T, prob = c(0.4, 0.6))),
+    age_unbal = case_when(
+      arm == "A: IFL" ~ rnorm(n(), 55, 8),
+      arm == "F: FOLFOX" ~ rnorm(n(), 65, 8)
+    ))
+```
+
+### Unbal
+
+```{r, eval=FALSE}
+tab <- tableby(arm ~ age_unbal + sex_unbal, data = mockstudy_unbal)
+
+## calculate standardized mean difference
+smd_df <- smd::smd(mockstudy_unbal[, c("age_unbal", "sex_unbal")],
+                    g = mockstudy_unbal$arm) %>%
+          rename(SMD=estimate) %>% 
+          mutate(byvar="arm", method="Standardized mean difference") %>% 
+          select(byvar, variable, SMD, method)
+
+## replace p-value with SMD and summarize
+tab_mod <- modpval.tableby(tab, pdata = smd_df, use.pname = TRUE)
+summary(tab_mod, total = FALSE, format.p=FALSE, digits=0, pfootnote=TRUE)
+```
+
+### Table
+
+<div style="font-size:0.6em;">
+
+```{r, results='asis', echo=FALSE}
+tab <- tableby(arm ~ age_unbal + sex_unbal, data = mockstudy_unbal)
+
+## calculate standardized mean difference
+smd_df <- smd::smd(mockstudy_unbal[, c("age_unbal", "sex_unbal")],
+                    g = mockstudy_unbal$arm) %>%
+          rename(SMD=estimate) %>% 
+          mutate(byvar="arm", method="Standardized mean difference") %>% 
+          select(byvar, variable, SMD, method)
+
+## replace p-value with SMD and summarize
+tab_mod <- modpval.tableby(tab, pdata = smd_df, use.pname = TRUE)
+summary(tab_mod, total = FALSE, format.p=FALSE, digits=0, pfootnote=TRUE)
+```
+
+</div>
+
+### IPW
+
+```{r}
+ps_model <- glm(arm=="A: IFL" ~ age_unbal + sex_unbal, 
+                data=mockstudy_unbal, family=binomial)
+# Overall probability of each arm
+pA <- mean(mockstudy_unbal$arm == "A: IFL")
+pB <- 1 - pA
+
+mockstudy_unbal <- mockstudy_unbal %>%
+  mutate(pscore = predict(ps_model, type = "response"), 
+         ipw = ifelse(arm == "A: IFL", pA / pscore, pB / (1 - pscore)))
+```
+
+### Wtd
+
+```{r, eval=FALSE}
+tab2 <- tableby(arm ~ age_unbal + sex_unbal, data = mockstudy_unbal, weight=ipw)
+
+## calculate standardized mean difference
+smd_df2 <- smd::smd(mockstudy_unbal[, c("age_unbal", "sex_unbal")],
+                    g = mockstudy_unbal$arm,
+                    w = mockstudy_unbal$ipw) %>%
+          rename(SMD=estimate) %>% 
+          mutate(byvar="arm", method="Standardized mean difference") %>% 
+          select(byvar, variable, SMD, method)
+
+## replace p-value with SMD and summarize
+tab_mod2 <- modpval.tableby(tab2, pdata = smd_df2, use.pname = TRUE)
+summary(tab_mod2, total = FALSE, format.p=FALSE, digits=0, pfootnote=TRUE)
+```
+
+### Table
+
+<div style="font-size:0.6em;">
+
+```{r, results='asis', echo=FALSE}
+tab2 <- tableby(arm ~ age_unbal + sex_unbal, data = mockstudy_unbal, weight=ipw)
+
+## calculate standardized mean difference
+smd_df2 <- smd::smd(mockstudy_unbal[, c("age_unbal", "sex_unbal")],
+                    g = mockstudy_unbal$arm,
+                    w = mockstudy_unbal$ipw) %>%
+          rename(SMD=estimate) %>% 
+          mutate(byvar="arm", method="Standardized mean difference") %>% 
+          select(byvar, variable, SMD, method)
+
+## replace p-value with SMD and summarize
+tab_mod2 <- modpval.tableby(tab2, pdata = smd_df2, use.pname = TRUE)
+summary(tab_mod2, total = FALSE, format.p=FALSE, digits=0, pfootnote=TRUE)
+```
+
+</div>
+
+:::
+
+
+## paired 
+
+::: {.panel-tabset}
+
+### Data - long format
+
+```{r}
+data(anorexia, package='MASS')
+anorexia2 <- anorexia %>% mutate(pairid=row_number()) %>%
+  pivot_longer(cols=c(Prewt, Postwt), 
+               names_to="Time", values_to="Weight") %>%
+  mutate(Time=factor(Time, levels=c('Prewt','Postwt')))
+head(anorexia2)
+```
+
+### Output
+
+```{r echo=TRUE, eval=FALSE}
+paired(Time ~ Weight, data=anorexia2, strata=Treat, id=pairid,
+       numeric.stats=c("N","meansd","range")) %>%
+summary(digits=1)
+```
+
+<div style="font-size:0.45em; margin-top:35px;">
+
+```{r results='asis', echo=FALSE}
+paired(Time ~ Weight, data=anorexia2, strata=Treat, id=pairid,
+       numeric.stats=c("N","meansd","range")) %>%
+  summary(digits=1)
+```
+
+</div>
+
+:::
+
+
+## modelsum: default
+
+Model: `alk.phos ~ arm`, `alk.phos ~ ps`
+
+```{r echo=TRUE, eval=FALSE}
+ms <- modelsum(alk.phos ~ arm + ps, data = mockstudy)
+summary(ms)
+```
+
+<div style="font-size:0.65em;">
+
+```{r results='asis', echo=FALSE}
+ms <- modelsum(alk.phos ~ arm + ps, data = mockstudy)
+summary(ms)
+```
+
+</div>
+
+## modelsum: with adjusters
+
+
+```{r echo=TRUE, eval=FALSE}
+ms <- modelsum(alk.phos ~ arm + ps, data = mockstudy, 
+               adjust = ~ sex + age)
+
+```
+
+<div style="font-size:0.65em;">
+
+```{r results='asis', echo=FALSE}
+ms <- modelsum(alk.phos ~ arm + ps, data = mockstudy, adjust = ~ sex + age)
+summary(ms)
+```
+
+</div>
+
+## modelsum: don't show adjusters
+
+```{r echo=TRUE, eval=FALSE}
+ms <- modelsum(alk.phos ~ arm + ps, data = mockstudy, 
+               adjust = ~ sex + age, 
+               show.intercept=FALSE, show.adjust=FALSE)
+```
+
+<div style="font-size:0.65em;">
+
+```{r results='asis', echo=FALSE}
+ms <- modelsum(alk.phos ~ arm + ps, data = mockstudy, adjust = ~ sex + age)
+summary(ms,show.intercept=FALSE, show.adjust=FALSE)
+```
+
+</div>
+
+## modelsum: multiple outcomes
+
+::: {.panel-tabset}
+
+### Run models
+
+```{r}
+ms <- modelsum(list(alk.phos, bmi) ~ arm + ps, data = mockstudy, 
+               adjust = ~ sex + age, 
+               show.intercept=FALSE, show.adjust=FALSE) %>% 
+  summary(text=T) %>%
+  as.data.frame()
+
+names(ms)
+```
+
+### Output 1
+
+List of model results
+
+```{r}
+ms
+```
+
+### Combine
+
+```{r, eval=FALSE, echo=TRUE}
+# Combine
+ans <- do.call(rbind.data.frame, ms)
+
+# Modify dataframe
+ans$endpoint <- paste('Outcome =', substr(rownames(ans),1,nchar(rownames(ans))-2))
+rownames(ans) <- NULL
+names(ans)[1] <- 'Covariate'
+
+# Print table
+gt(ans %>% group_by(endpoint) %>%
+      select(-adj.r.squared) ) %>%
+    tab_style(
+      style = cell_text(indent = px(30)),
+      locations = cells_body(columns = 1)) 
+```
+
+### Output 2
+
+```{r, eval=TRUE, echo=FALSE}
+ans <- do.call(rbind.data.frame, ms)
+ans$endpoint <- paste('Outcome =', substr(rownames(ans),1,nchar(rownames(ans))-2))
+rownames(ans) <- NULL
+names(ans)[1] <- 'Covariate'
+gt(ans %>% 
+       group_by(endpoint) %>%
+       select(-adj.r.squared)
+   ) %>%
+    tab_style(
+      style = cell_text(indent = px(30)),
+      locations = cells_body(columns = 1)) 
+```
+
+:::
+
+
+## modelsum: other options
+
+- Change model "family": `poisson`, `binomial`, `survival`, `negbin`, `clog`, `ordinal`, `relrisk` 
+- Change labels: `labelTranslations=`
+- Change decimal places: `modelsum.control()`
+- Change summary statistics: `modelsum.control()`
+- `as.data.frame()`, `as.data.frame(summary())`
+- Subset variables, change the order, delete variable: `[`, `head()`, `tail()`
+- Merge two tables: `merge()`
+
+## freqlist: default
+
+```{r results='asis', eval=FALSE}
+fl <- freqlist(~ sex + arm + ps, data = mockstudy)
+summary(fl)
+```
+
+<div style="font-size:0.5em;">
+
+```{r results='asis', echo=FALSE}
+fl <- freqlist(~ sex + arm + ps, data = mockstudy)
+summary(fl)
+```
+
+</div>
+
+## freqlist: strata
+
+```{r eval=FALSE}
+tab.ex <- table(mockstudy[c("arm", "sex", "ps")], useNA = "ifany")
+withby <- freqlist(tab.ex, strata = "sex", na.options = "showexclude")
+summary(withby)
+```
+
+<div style="font-size:0.5em;">
+
+```{r results='asis', echo=FALSE}
+tab.ex <- table(mockstudy[c("arm", "sex", "ps")], useNA = "ifany")
+withby <- freqlist(tab.ex, strata = "sex", na.options = "showexclude")
+summary(withby)
+```
+
+</div>
+
+## freqlist: Other options
+
+- `as.data.frame()`, `as.data.frame(summary())`
+
+- Change labels: `labelTranslations=`
+
+- Subset variables, change the order, delete variable: `[`, `head()`, `tail()`
+
+- Merge two tables: `merge()`
+
+## comparedf
+
+::: {.panel-tabset}
+
+### Create mucked-up data
+
+```{r}
+mockstudy2 <- muck_up_mockstudy()
+
+table(mockstudy$arm)
+table(mockstudy2$Arm)
+```
+
+### Compare
+
+```{r}
+cdf <- comparedf(mockstudy, mockstudy2, by = "case", int.as.num = TRUE,
+                 factor.as.char = TRUE, tol.vars = "case")
+cdf
+```
+
+
+### Details
+
+<div style="font-size:0.7em;">
+
+```{r}
+tail(diffs(cdf))
+diffs(cdf, by.var = TRUE)
+```
+
+</div>
+
+:::
+
+## write2
+
+Three main functions: `write2word()`, `write2pdf()`, `write2html()`
+
+Can use other output formats supported by R Markdown.
+
+
+```{r results='hide', message=FALSE}
+write2pdf(list(
+  tb,
+  summary(lm(age ~ sex, data = mockstudy)),
+  "\\newpage",
+  "# My modelsum table",
+  ms,
+  code.chunk(1 + 1)
+), file = "test.pdf")
+```
+
+
+
+## Other functions
+
+* `labels(df)`
+* `formulize()`
+
+```{r}
+formulize('y',c('age','sex','bmi'))
+```
+
+* `mdy.Date`
+* `%nin%`
+* `keep.labels()`
+
+
+## References
+
+* [mayoverse.github.io/arsenal](https://mayoverse.github.io/arsenal/) 
+* Special thanks to Ethan Heinzen (R/Medicine talk, package maintainer)
